@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="Password Auditor — estimate password strength offline with entropy math, attacker models and pattern detection.">
+<title>Password Auditor — offline strength analysis</title>
+<style>
+:root{
+  --bg:#0a0f16;
+  --panel:rgba(255,255,255,0.05);
+  --panel-soft:rgba(255,255,255,0.03);
+  --field:rgba(0,0,0,0.28);
+  --border:rgba(255,255,255,0.08);
+  --accent:#00ffa3;
+  --pink:#ff3d81;
+  --violet:#b388ff;
+  --text:#e8eef7;
+  --muted:#8b98ab;
+  --radius:14px;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55;display:flex;flex-direction:column;min-height:100vh;-webkit-font-smoothing:antialiased}
+.wrap{width:100%;max-width:880px;margin:0 auto;padding:0 16px}
+.site-header{padding:38px 0 6px}
+.eyebrow{margin:0 0 10px;font-size:.72rem;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--accent)}
+h1{margin:0 0 10px;font-size:clamp(1.5rem,4.5vw,2.15rem);line-height:1.2}
+.lede{margin:0;color:var(--muted);max-width:62ch}
+main{flex:1;padding-bottom:12px}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:20px;margin:20px 0}
+.panel>h2{margin:0 0 4px;font-size:1.12rem}
+.panel-sub{margin:0 0 16px;font-size:.88rem;color:var(--muted)}
+.field-label{display:block;margin:0 0 8px;font-size:.78rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+input[type="password"],input[type="text"]{width:100%;background:var(--field);border:1px solid var(--border);border-radius:10px;color:var(--text);padding:12px 14px;font-family:var(--mono);font-size:.95rem;min-height:44px;transition:border-color .2s}
+input:focus,input:focus-visible{outline:none;border-color:var(--accent)}
+input::placeholder{color:#5b6779}
+.pw-row{display:flex;gap:10px}
+.pw-row input{flex:1}
+.btn{min-height:44px;padding:10px 18px;border-radius:10px;border:1px solid var(--border);background:var(--panel-soft);color:var(--text);font:inherit;font-weight:600;cursor:pointer;transition:background .2s,border-color .2s,color .2s,transform .15s}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn:active{transform:translateY(1px)}
+.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.notice{margin:10px 0 0;font-size:.85rem;color:var(--muted)}
+.verdict-row{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:16px}
+.verdict-chip{display:inline-flex;align-items:center;min-height:36px;padding:6px 18px;border-radius:999px;font-weight:800;font-size:.95rem;border:1px solid var(--border)}
+.chip-weak{color:var(--pink);border-color:rgba(255,61,129,0.5);background:rgba(255,61,129,0.1)}
+.chip-fair{color:var(--violet);border-color:rgba(179,136,255,0.5);background:rgba(179,136,255,0.1)}
+.chip-strong{color:var(--accent);border-color:rgba(0,255,163,0.5);background:rgba(0,255,163,0.1)}
+.meter{flex:1 1 180px;height:10px;border-radius:999px;background:rgba(255,255,255,0.08);overflow:hidden}
+.meter-fill{height:100%;width:0;border-radius:999px;transition:width .3s,background .3s}
+.fill-weak{background:var(--pink)}
+.fill-fair{background:var(--violet)}
+.fill-strong{background:var(--accent)}
+.stats{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:16px}
+.stat{background:var(--field);border:1px solid var(--border);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+.stat-label{font-size:.7rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.stat-value{font-family:var(--mono);font-size:1.05rem;color:var(--text);word-break:break-word}
+.sub-h{margin:18px 0 10px;font-size:.95rem}
+.sub-h:first-of-type{margin-top:0}
+.table-scroll{overflow-x:auto}
+table.crack{width:100%;border-collapse:collapse;font-size:.88rem}
+.crack th,.crack td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--border)}
+.crack thead th{font-size:.72rem;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
+.crack .mono{font-family:var(--mono);font-size:.8rem;color:var(--muted);white-space:nowrap}
+.t-weak{color:var(--pink);font-weight:700}
+.t-mid{color:var(--violet);font-weight:700}
+.t-strong{color:var(--accent);font-weight:700}
+.common-banner{margin:14px 0 0;padding:12px 16px;border-radius:10px;border:1px solid rgba(255,61,129,0.5);background:rgba(255,61,129,0.08);color:var(--pink);font-size:.9rem}
+.issues,.tips{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.issues li,.tips li{padding:10px 14px;background:var(--field);border:1px solid var(--border);border-left:3px solid var(--pink);border-radius:10px;font-size:.88rem}
+.issues li strong,.tips li strong{display:block;margin-bottom:2px}
+.issues li.ok{border-left-color:var(--accent);color:var(--muted)}
+.tips li{border-left-color:var(--accent)}
+.site-footer{border-top:1px solid var(--border);margin-top:24px;padding:18px 0 28px}
+.site-footer p{margin:0;font-size:.8rem;color:var(--muted);text-align:center;padding:0 16px}
+@media(max-width:480px){.panel{padding:16px}.site-header{padding-top:28px}.pw-row{flex-direction:column}}
+</style>
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <p class="eyebrow">Local Security Toolkit</p>
+    <h1>Password Auditor</h1>
+    <p class="lede">Estimate how long a password would survive under different attacker models — using entropy math, charset coverage and pattern detection, all computed offline.</p>
+  </div>
+</header>
+<main class="wrap">
+  <section class="panel" aria-labelledby="h-input">
+    <h2 id="h-input">Analyze a password</h2>
+    <p class="panel-sub">Type or paste a password below. The analysis runs 100% locally — the password is never put into a network request, saved, or logged.</p>
+    <label class="field-label" for="pw-input">Password</label>
+    <div class="pw-row">
+      <input type="password" id="pw-input" autocomplete="off" spellcheck="false" placeholder="Enter a password to analyze" aria-describedby="pw-note">
+      <button type="button" class="btn" id="toggle-btn" aria-pressed="false" aria-label="Show password">Show</button>
+    </div>
+    <p class="notice" id="pw-note">Nothing is transmitted or stored — this page has no network activity at all.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="h-results">
+    <h2 id="h-results">Analysis</h2>
+    <p class="notice" id="empty-state">The analysis will appear here as soon as you type a password.</p>
+    <div id="analysis" hidden>
+      <div class="verdict-row">
+        <span class="verdict-chip chip-weak" id="verdict-chip">Very weak</span>
+        <div class="meter" id="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Estimated strength meter">
+          <div class="meter-fill fill-weak" id="meter-fill"></div>
+        </div>
+      </div>
+      <div class="stats">
+        <div class="stat"><span class="stat-label">Length</span><span class="stat-value" id="stat-length">0</span></div>
+        <div class="stat"><span class="stat-label">Character classes</span><span class="stat-value" id="stat-classes">—</span></div>
+        <div class="stat"><span class="stat-label">Shannon entropy</span><span class="stat-value" id="stat-shannon">0 bits</span></div>
+        <div class="stat"><span class="stat-label">Keyspace estimate</span><span class="stat-value" id="stat-pool">0 bits</span></div>
+      </div>
+      <h3 class="sub-h">Estimated time to crack</h3>
+      <div class="table-scroll">
+        <table class="crack">
+          <thead>
+            <tr><th scope="col">Attacker model</th><th scope="col">Speed</th><th scope="col">Estimated time</th></tr>
+          </thead>
+          <tbody id="crack-body"></tbody>
+        </table>
+      </div>
+      <p class="notice">Assumes an average case (half the keyspace). The bcrypt figure reflects modern GPU hardware at cost 10.</p>
+      <div class="common-banner" id="common-banner" hidden role="alert">
+        <strong>Top common password.</strong> This password is in the built-in list of the 60 most-used passwords — every cracking dictionary tries it first.
+      </div>
+      <h3 class="sub-h">Detected patterns</h3>
+      <ul class="issues" id="issues"></ul>
+      <h3 class="sub-h">Suggestions</h3>
+      <ul class="tips" id="tips"></ul>
+    </div>
+  </section>
+</main>
+<footer class="site-footer">
+  <div class="wrap">
+    <p>This tool runs entirely in your browser. Your password never leaves this page — nothing is transmitted, logged, or stored.</p>
+  </div>
+</footer>
+<script>
+(function(){
+  'use strict';
+  var COMMON=['123456','password','123456789','12345678','12345','qwerty',
+    '1234567890','1234567','abc123','111111','123123','password1',
+    'qwerty123','000000','iloveyou','1234','admin','welcome',
+    'monkey','login','dragon','passw0rd','master','hello',
+    'freedom','whatever','qazwsx','trustno1','batman','superman',
+    'michael','jennifer','jordan','harley','ranger','buster',
+    'thomas','tigger','robert','soccer','hockey','killer',
+    'george','sexy','andrew','charlie','jessica','pepper',
+    'shadow','sunshine','baseball','football','princess','starwars',
+    'letmein','654321','555555','666666','123321','asdfgh'];
+  var COMMON_SET=null;
+  var LEET={'0':'o','1':'i','3':'e','4':'a','5':'s','7':'t','8':'b','9':'g','@':'a','$':'s','!':'i','|':'i','+':'t'};
+  var KEY_ROWS=['qwertyuiop','asdfghjkl','zxcvbnm','1234567890'];
+  var MODELS=[
+    {name:'Online, throttled login form',speed:'100 guesses/s',rate:100},
+    {name:'Online, unthrottled API',speed:'10,000 guesses/s',rate:1e4},
+    {name:'Offline bcrypt (cost 10)',speed:'10,000 guesses/s',rate:1e4},
+    {name:'Offline fast hash (MD5/SHA-1)',speed:'1e12 guesses/s',rate:1e12}
+  ];
+
+  var pwInput=document.getElementById('pw-input');
+  var toggleBtn=document.getElementById('toggle-btn');
+  var emptyState=document.getElementById('empty-state');
+  var analysis=document.getElementById('analysis');
+  var verdictChip=document.getElementById('verdict-chip');
+  var meter=document.getElementById('meter');
+  var meterFill=document.getElementById('meter-fill');
+  var statLength=document.getElementById('stat-length');
+  var statClasses=document.getElementById('stat-classes');
+  var statShannon=document.getElementById('stat-shannon');
+  var statPool=document.getElementById('stat-pool');
+  var crackBody=document.getElementById('crack-body');
+  var commonBanner=document.getElementById('common-banner');
+  var issuesEl=document.getElementById('issues');
+  var tipsEl=document.getElementById('tips');
+
+  function escapeHtml(s){
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+  function debounce(fn,ms){
+    var t;
+    return function(){ clearTimeout(t); t=setTimeout(fn,ms); };
+  }
+  function commonSet(){
+    if(!COMMON_SET){
+      COMMON_SET={};
+      COMMON.forEach(function(p){ COMMON_SET[p.toLowerCase()]=true; });
+    }
+    return COMMON_SET;
+  }
+  function deLeet(s){
+    var out='';
+    for(var i=0;i<s.length;i++){
+      out+=Object.prototype.hasOwnProperty.call(LEET,s[i]) ? LEET[s[i]] : s[i];
+    }
+    return out;
+  }
+  function reverseStr(s){ return s.split('').reverse().join(''); }
+  function hasKeyboardWalk(s){
+    for(var r=0;r<KEY_ROWS.length;r++){
+      var row=KEY_ROWS[r];
+      for(var i=0;i+3<=row.length;i++){
+        var seg=row.substring(i,i+3);
+        if(s.indexOf(seg)>-1 || s.indexOf(reverseStr(seg))>-1) return true;
+      }
+    }
+    return false;
+  }
+  function hasSequential(s){
+    var run=1;
+    for(var i=1;i<s.length;i++){
+      var d=s.charCodeAt(i)-s.charCodeAt(i-1);
+      if(d===1 || d===-1){
+        run++;
+        if(run>=3) return true;
+      }else{
+        run=1;
+      }
+    }
+    return false;
+  }
+  function shannonBits(str){
+    if(!str) return 0;
+    var freq={};
+    for(var i=0;i<str.length;i++){ freq[str[i]]=(freq[str[i]]||0)+1; }
+    var bits=0;
+    for(var k in freq){
+      if(Object.prototype.hasOwnProperty.call(freq,k)){
+        var p=freq[k]/str.length;
+        bits-=p*Math.log2(p);
+      }
+    }
+    return bits*str.length;
+  }
+  function groupNum(x){
+    return Math.round(x).toString().replace(/\B(?=(\d{3})+(?!\d))/g,',');
+  }
+  function humanTime(sec){
+    if(!isFinite(sec)) return 'beyond practical limits';
+    if(sec<1) return 'instantly';
+    if(sec<60) return groupNum(sec)+' second'+(sec<2?'':'s');
+    var m=sec/60;
+    if(m<60) return groupNum(m)+' minute'+(Math.round(m)<2?'':'s');
+    var h=sec/3600;
+    if(h<24) return groupNum(h)+' hour'+(Math.round(h)<2?'':'s');
+    var d=sec/86400;
+    if(d<30) return groupNum(d)+' day'+(Math.round(d)<2?'':'s');
+    var mo=sec/2592000;
+    if(mo<12) return groupNum(mo)+' month'+(Math.round(mo)<2?'':'s');
+    var y=sec/31536000;
+    if(y<1e9) return groupNum(y)+' year'+(Math.round(y)<2?'':'s');
+    return 'billions of years';
+  }
+
+  function analyze(){
+    var pw=pwInput.value;
+    if(!pw){
+      analysis.hidden=true;
+      emptyState.hidden=false;
+      return;
+    }
+    emptyState.hidden=true;
+    analysis.hidden=false;
+
+    var classes={
+      lower:/[a-z]/.test(pw),
+      upper:/[A-Z]/.test(pw),
+      digit:/[0-9]/.test(pw),
+      symbol:/[^a-zA-Z0-9]/.test(pw)
+    };
+    var classCount=[classes.lower,classes.upper,classes.digit,classes.symbol].filter(Boolean).length;
+    var pool=(classes.lower?26:0)+(classes.upper?26:0)+(classes.digit?10:0)+(classes.symbol?33:0);
+    if(pool===0) pool=1;
+    var len=pw.length;
+    var poolBits=len*Math.log2(pool);
+    var shannon=shannonBits(pw);
+    var lower=pw.toLowerCase();
+    var normalized=deLeet(lower);
+    var set=commonSet();
+    var commonExact=!!set[lower];
+    var commonLeet=!commonExact && normalized!==lower && !!set[normalized];
+
+    /* detectors */
+    var issues=[];
+    if(len<8) issues.push({t:'Too short',d:'Under 8 characters — trivially brute-forceable regardless of complexity.'});
+    if(commonExact) issues.push({t:'Common password',d:'Appears verbatim in the built-in top-60 list.'});
+    else if(commonLeet) issues.push({t:'Common password in disguise',d:'After undoing leetspeak substitutions it matches a top-60 password.'});
+    if(hasSequential(lower)) issues.push({t:'Sequential characters',d:'Contains runs like "abc", "cba" or "123" — tried early by crackers.'});
+    if(hasKeyboardWalk(lower)) issues.push({t:'Keyboard walk',d:'Follows a keyboard row such as "qwe", "asd" or "123".'});
+    if(/(.)\1{2,}/.test(pw)) issues.push({t:'Repeated character',d:'The same character repeats 3 or more times (e.g. "aaa").'});
+    var blockHit=false;
+    for(var L=2;L<=4 && !blockHit;L++){
+      if(new RegExp('(.{'+L+'})\\1{2,}').test(lower)) blockHit=true;
+    }
+    if(blockHit) issues.push({t:'Repeated block',d:'A short chunk repeats back to back (e.g. "abcabcabc").'});
+    if(/\d{4,}/.test(pw)) issues.push({t:'Date-like run',d:'Contains 4+ digits in a row — reads like a year, date or PIN (e.g. "1998", "20240101").'});
+    if(normalized!==lower) issues.push({t:'Leetspeak substitutions',d:'Swaps like a-4 or e-3 are standard cracking rules, not real protection.'});
+    if(classCount===1) issues.push({t:'Single character class',d:'Only one type of character — the effective keyspace is tiny.'});
+
+    /* score */
+    var score;
+    if(poolBits<30) score=0;
+    else if(poolBits<45) score=1;
+    else if(poolBits<62) score=2;
+    else if(poolBits<84) score=3;
+    else score=4;
+    if(commonExact || commonLeet) score=0;
+    else if(issues.length>=3 && score>0) score-=1;
+
+    verdictChip.textContent=['Very weak','Weak','Fair','Strong','Very strong'][score];
+    var tier=score<=1?'weak':score===2?'fair':'strong';
+    verdictChip.className='verdict-chip chip-'+tier;
+    meterFill.className='meter-fill fill-'+tier;
+    var pct=Math.max(4,Math.min(100,Math.round(poolBits)));
+    meterFill.style.width=pct+'%';
+    meter.setAttribute('aria-valuenow',String(pct));
+
+    statLength.textContent=String(len);
+    var clsNames=[];
+    if(classes.lower) clsNames.push('lower');
+    if(classes.upper) clsNames.push('upper');
+    if(classes.digit) clsNames.push('digit');
+    if(classes.symbol) clsNames.push('symbol');
+    statClasses.textContent=clsNames.length ? clsNames.join(' + ') : 'none';
+    statShannon.textContent=shannon.toFixed(1)+' bits';
+    statPool.textContent=poolBits.toFixed(1)+' bits (pool '+pool+')';
+
+    var guesses=Math.pow(2,poolBits)/2;
+    crackBody.innerHTML=MODELS.map(function(m){
+      var sec=guesses/m.rate;
+      var cls=sec<3600?'t-weak':sec<2592000?'t-mid':'t-strong';
+      return '<tr><td>'+m.name+'</td><td class="mono">'+m.speed+'</td><td class="'+cls+'">'+humanTime(sec)+'</td></tr>';
+    }).join('');
+
+    commonBanner.hidden=!(commonExact||commonLeet);
+
+    issuesEl.innerHTML=issues.length
+      ? issues.map(function(i){ return '<li><strong>'+escapeHtml(i.t)+'</strong>'+escapeHtml(i.d)+'</li>'; }).join('')
+      : '<li class="ok">No common patterns detected — good start.</li>';
+
+    /* suggestions */
+    var tips=[];
+    if(len<12) tips.push('Use at least 12 to 16 characters — length beats cleverness.');
+    if(commonExact||commonLeet) tips.push('Never use a password from common-password lists; it falls within seconds.');
+    if(classCount<3) tips.push('Mix at least three character classes (letters, digits, symbols).');
+    if(/\d{4,}/.test(pw)) tips.push('Drop dates, years and phone-style number runs — they are guessed early.');
+    if(hasSequential(lower)||hasKeyboardWalk(lower)) tips.push('Avoid sequences and keyboard rows like "abc" or "qwe".');
+    if(normalized!==lower) tips.push('Do not rely on leetspeak (a as 4, e as 3) — cracking rules undo it automatically.');
+    if(/(.)\1{2,}/.test(pw)||blockHit) tips.push('Remove repeated characters or repeated blocks.');
+    if(len<20) tips.push('Prefer a long random passphrase of four or more unrelated words — easier to remember, far harder to crack.');
+    tips.push('Use a unique password per site, keep them in a password manager, and enable two-factor authentication where possible.');
+    tipsEl.innerHTML=tips.slice(0,7).map(function(t){ return '<li>'+escapeHtml(t)+'</li>'; }).join('');
+  }
+
+  toggleBtn.addEventListener('click',function(){
+    var isShown=pwInput.type==='text';
+    pwInput.type=isShown?'password':'text';
+    var nowShown=!isShown;
+    toggleBtn.textContent=nowShown?'Hide':'Show';
+    toggleBtn.setAttribute('aria-pressed',String(nowShown));
+    toggleBtn.setAttribute('aria-label',nowShown?'Hide password':'Show password');
+  });
+  pwInput.addEventListener('input',debounce(analyze,150));
+})();
+</script>
+</body>
+</html>
